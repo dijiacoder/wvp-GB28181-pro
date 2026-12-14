@@ -4,8 +4,19 @@ package com.genersoft.iot.vmp.mqtt;
 public class UavHeartbeatEvent {
     private final String sn;
 
+    private final boolean restartConverter;
+
     public UavHeartbeatEvent(String sn) {
+        this(sn, false);
+    }
+
+    public UavHeartbeatEvent(String sn, boolean restartConverter) {
+        this.restartConverter = restartConverter;
         this.sn = sn;
+    }
+
+    public boolean isRestartConverter() {
+        return restartConverter;
     }
 
     public String getSn() {

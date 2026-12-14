@@ -100,6 +100,99 @@ class StreamProxyLifecycleTest {
     }
 
     @Test
+    void offlineRecoveryReopensConverterWithoutPullingUntilNextHeartbeat() {
+        try (Fixture f = new Fixture()) {
+            f.saved.set(proxy(1, "rtsp://old"));
+            when(f.online.isOnline("SN")).thenReturn(false);
+            f.enableHook = () -> { throw new ControllerException(500, "enable failed"); };
+            f.task.onHeartbeat(new UavHeartbeatEvent("SN", true));
+            f.runNext();
+            f.enableHook = () -> f.converterUrl = "rtsp://restored";
+            f.runNext();
+            f.runNext();
+            assertEquals(Arrays.asList(false, true, true), f.changes);
+            assertTrue(f.pending.isEmpty());
+            verifyNoInteractions(f.play);
+            verify(f.service, never()).update(any());
+            when(f.online.isOnline("SN")).thenReturn(true);
+            f.heartbeat();
+            f.runNext();
+            assertEquals("rtsp://restored", f.saved.get().getSrcUrl());
+            verify(f.play).startInBackground(any(), any());
+        }
+    }
+
+    @Test
+    void offlineRecoveryStopsAfterThreeRetriesAndRetainsPendingEnable() {
+        try (Fixture f = new Fixture()) {
+            f.saved.set(proxy(1, "rtsp://old"));
+            when(f.online.isOnline("SN")).thenReturn(false);
+            f.enableHook = () -> { throw new ControllerException(500, "enable failed"); };
+            f.task.onHeartbeat(new UavHeartbeatEvent("SN", true));
+            for (int i = 0; i < 5; i++) { f.runNext(); }
+            assertEquals(Arrays.asList(false, true, true, true, true), f.changes);
+            assertTrue(f.pending.isEmpty());
+            verifyNoInteractions(f.play);
+            f.enableHook = () -> {};
+            when(f.online.isOnline("SN")).thenReturn(true);
+            f.heartbeat();
+            f.runNext();
+            assertEquals(Arrays.asList(false, true, true, true, true, true), f.changes);
+            verify(f.play).startInBackground(any(), any());
+        }
+    }
+
+    @Test
+    void manualPullRetriesMissingConverterWithoutWaitingForOffline() {
+        try (Fixture f = new Fixture()) {
+            f.saved.set(proxy(1, "rtsp://old"));
+            f.converterExists = false;
+            f.heartbeat();
+            f.runNext();
+            f.converterExists = true;
+            f.task.onHeartbeat(new UavHeartbeatEvent("SN", true));
+            f.runNext(); // 旧定时回调
+            f.runNext();
+            assertEquals(Arrays.asList(false, true), f.changes);
+            verify(f.play).startInBackground(any(), any());
+        }
+    }
+
+    @Test
+    void manualPullWakesDelayedTaskAndRefreshesUrlEvenAfterRedisExpiry() {
+        try (Fixture f = new Fixture()) {
+            f.heartbeat();
+            f.runNext();
+            f.changes.clear();
+            Runnable stale = f.pending.remove();
+            when(f.online.isOnline("SN")).thenReturn(false);
+            f.enableHook = () -> f.converterUrl = "rtsp://new/live";
+            f.task.onHeartbeat(new UavHeartbeatEvent("SN", true));
+            f.task.onHeartbeat(new UavHeartbeatEvent("SN", true));
+            f.runNext();
+            stale.run();
+            assertEquals(Arrays.asList(false, true), f.changes);
+            assertEquals("rtsp://new/live", f.saved.get().getSrcUrl());
+            verify(f.play, times(2)).startInBackground(any(), any());
+            assertEquals(1, f.pending.size());
+            f.runNext();
+            assertTrue(f.pending.isEmpty());
+        }
+    }
+
+    @Test
+    void manualPullSkipsAlreadyPullingProxy() {
+        try (Fixture f = new Fixture()) {
+            f.saved.set(proxy(1, "rtsp://live"));
+            f.saved.get().setPulling(true);
+            f.task.onHeartbeat(new UavHeartbeatEvent("SN", true));
+            f.runNext();
+            assertTrue(f.changes.isEmpty());
+            verifyNoInteractions(f.play);
+        }
+    }
+
+    @Test
     void converterRequestFailureRetriesPullWithoutRepeatingEnable() {
         try (Fixture f = new Fixture()) {
             f.converterEnabled = false;

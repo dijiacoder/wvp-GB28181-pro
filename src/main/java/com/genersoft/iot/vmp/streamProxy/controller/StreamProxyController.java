@@ -287,6 +287,10 @@ public class StreamProxyController {
         Assert.notNull(proxy, "代理信息不存在");
         Assert.isTrue("drone".equals(proxy.getApp()), "仅支持无人机代理");
         Assert.hasText(proxy.getStream(), "缺少无人机序列号");
+        Assert.isTrue(proxy.isEnable(), "代理未启用");
+        Assert.isTrue(!Boolean.TRUE.equals(proxy.getPulling()), "已在拉流，无需重启转换器");
+        Assert.isTrue(proxy.getServerId() == null || proxy.getServerId().equals(userSetting.getServerId()),
+                "请在管理该代理的服务上拉流");
         onlineStatus.requestBackgroundPull(proxy.getStream());
     }
 

@@ -35,7 +35,7 @@ public class UavOnlineStatusService {
             JSONObject data = json == null ? null : json.getJSONObject("data");
             Integer modeCode = data == null ? null : data.getInteger("mode_code");
             if (modeCode != null && modeCode >= 1) {
-                heartbeat(uavSN, modeCode);
+                heartbeat(uavSN, modeCode, false);
             }
         } catch (Exception e) {
             // 单条坏消息或 Redis 故障不能使 MQTT 回调抛出异常而断开连接。
@@ -44,13 +44,13 @@ public class UavOnlineStatusService {
     }
 
     public void requestBackgroundPull(String uavSN) {
-        heartbeat(uavSN, 99);
+        heartbeat(uavSN, 99, true);
     }
 
-    private void heartbeat(String uavSN, int modeCode) {
+    private void heartbeat(String uavSN, int modeCode, boolean restartConverter) {
         redisTemplate.opsForValue().set(uavSN, modeCode, ONLINE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
         if (events != null) {
-            events.publishEvent(new UavHeartbeatEvent(uavSN));
+            events.publishEvent(new UavHeartbeatEvent(uavSN, restartConverter));
         }
     }
 

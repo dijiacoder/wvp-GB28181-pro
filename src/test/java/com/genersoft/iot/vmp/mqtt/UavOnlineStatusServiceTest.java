@@ -27,7 +27,7 @@ class UavOnlineStatusServiceTest {
         when(redis.opsForValue()).thenReturn(values);
         service.requestBackgroundPull(sn);
         verify(values).set(sn, 99, 5, TimeUnit.SECONDS);
-        verify(events).publishEvent(argThat((UavHeartbeatEvent e) -> sn.equals(e.getSn())));
+        verify(events).publishEvent(argThat((UavHeartbeatEvent e) -> e.isRestartConverter() && sn.equals(e.getSn())));
     }
 
     @Test
