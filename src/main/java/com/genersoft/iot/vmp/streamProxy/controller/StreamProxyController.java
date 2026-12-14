@@ -4,6 +4,7 @@ import com.alibaba.fastjson2.JSONObject;
 import com.genersoft.iot.vmp.common.StreamInfo;
 import com.genersoft.iot.vmp.conf.UserSetting;
 import com.genersoft.iot.vmp.conf.exception.ControllerException;
+import com.genersoft.iot.vmp.mqtt.UavOnlineStatusService;
 import com.genersoft.iot.vmp.conf.security.JwtUtils;
 import com.genersoft.iot.vmp.media.bean.MediaServer;
 import com.genersoft.iot.vmp.media.service.IMediaServerService;
@@ -52,6 +53,9 @@ public class StreamProxyController {
 
     @Autowired
     private IStreamProxyPlayService streamProxyPlayService;
+
+    @Autowired
+    private UavOnlineStatusService onlineStatus;
 
     @Autowired
     private UserSetting userSetting;
@@ -273,6 +277,17 @@ public class StreamProxyController {
 
         streamProxyPlayService.start(id, null, callback);
         return result;
+    }
+
+    @PostMapping("/background-pull")
+    @ResponseBody
+    @Operation(summary = "触发无人机后台拉流", security = @SecurityRequirement(name = JwtUtils.HEADER))
+    public void backgroundPull(int id) {
+        StreamProxy proxy = streamProxyService.getStreamProxy(id);
+        Assert.notNull(proxy, "代理信息不存在");
+        Assert.isTrue("drone".equals(proxy.getApp()), "仅支持无人机代理");
+        Assert.hasText(proxy.getStream(), "缺少无人机序列号");
+        onlineStatus.requestBackgroundPull(proxy.getStream());
     }
 
     @GetMapping(value = "/stop")

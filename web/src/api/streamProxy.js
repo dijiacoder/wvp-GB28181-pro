@@ -62,6 +62,10 @@ export function play(id) {
   })
 }
 
+export function backgroundPull(id) {
+  return request({ method: 'post', url: '/api/proxy/background-pull', params: { id } })
+}
+
 export function stopPlay(id) {
   return request({
     method: 'get',

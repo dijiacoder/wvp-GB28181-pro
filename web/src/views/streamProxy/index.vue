@@ -97,12 +97,14 @@
           <template v-slot:default="scope">
             <el-button size="medium" :loading="scope.row.playLoading" icon="el-icon-video-play" type="text" @click="play(scope.row)">播放</el-button>
             <el-divider direction="vertical" />
-            <el-button v-if="scope.row.pulling" size="medium" icon="el-icon-switch-button" style="color: #f56c6c" type="text" @click="stopPlay(scope.row)">停止</el-button>
-            <el-divider v-if="scope.row.pulling" direction="vertical" />
             <el-button size="medium" icon="el-icon-edit" type="text" @click="edit(scope.row)">
               编辑
             </el-button>
             <el-divider direction="vertical" />
+            <template v-if="scope.row.app === 'drone' && !scope.row.pulling">
+              <el-button size="medium" icon="el-icon-download" type="text" :loading="pendingPulls[scope.row.id]" @click="confirmPull(scope.row)">拉流</el-button>
+              <el-divider direction="vertical" />
+            </template>
             <el-button size="medium" icon="el-icon-cloudy" type="text" @click="queryCloudRecords(scope.row)">云端录像</el-button>
             <el-divider direction="vertical" />
             <el-button size="medium" icon="el-icon-delete" type="text" style="color: #f56c6c" @click="deleteStreamProxy(scope.row)">删除</el-button>
@@ -128,6 +130,7 @@
 import devicePlayer from '../dialog/devicePlayer.vue'
 import StreamProxyEdit from './edit.vue'
 import Vue from 'vue'
+import { backgroundPull } from '@/api/streamProxy'
 
 export default {
   name: 'Proxy',
@@ -137,6 +140,7 @@ export default {
   },
   data() {
     return {
+      pendingPulls: {},
       streamProxyList: [],
       currentPusher: {}, // 当前操作设备对象
       updateLooper: 0, // 数据刷新轮训标志
@@ -247,17 +251,22 @@ export default {
           row.playLoading = false
         })
     },
-    stopPlay: function(row) {
-      this.$store.dispatch('streamProxy/stopPlay', row.id)
-        .then((data) => {
-          this.$refs.devicePlayer.openDialog('streamPlay', null, null, {
-            streamInfo: data,
-            hasAudio: true
-          })
-        })
-        .catch((error) => {
-          console.log(error)
-        })
+    async confirmPull(row) {
+      if (this.pendingPulls[row.id]) return
+      const confirmed = await this.$confirm(`是否在后台拉流？（${row.name || row.stream}）`, '确认拉流', {
+        confirmButtonText: '确定',
+        cancelButtonText: '取消'
+      }).then(() => true, () => false)
+      if (!confirmed) return
+      this.$set(this.pendingPulls, row.id, true)
+      try {
+        await backgroundPull(row.id)
+        this.$message.success('后台拉流请求已提交')
+      } catch (error) {
+        this.$message.error(error.message || '后台拉流请求失败')
+      } finally {
+        this.$delete(this.pendingPulls, row.id)
+      }
     },
     queryCloudRecords: function(row) {
       this.$router.push(`/cloudRecord/detail/${row.app}/${row.stream}`)

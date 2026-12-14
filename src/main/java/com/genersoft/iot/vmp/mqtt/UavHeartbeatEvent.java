@@ -1,6 +1,6 @@
 package com.genersoft.iot.vmp.mqtt;
 
-/** 仅在有效 OSD 心跳写入在线状态后发布。 */
+/** OSD 或手动拉流写入在线状态后发布。 */
 public class UavHeartbeatEvent {
     private final String sn;
 

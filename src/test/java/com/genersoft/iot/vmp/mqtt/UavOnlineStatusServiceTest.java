@@ -1,6 +1,8 @@
 package com.genersoft.iot.vmp.mqtt;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 
@@ -17,6 +19,16 @@ class UavOnlineStatusServiceTest {
     private final UavOnlineStatusService service = new UavOnlineStatusService(redis);
     private final String sn = "1581F5BMD235X0014JPR";
     private final String topic = "thing/product/" + sn + "/osd";
+
+    @Test
+    void manualPullWritesTemporaryModeAndPublishesHeartbeat() {
+        ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+        ReflectionTestUtils.setField(service, "events", events);
+        when(redis.opsForValue()).thenReturn(values);
+        service.requestBackgroundPull(sn);
+        verify(values).set(sn, 99, 5, TimeUnit.SECONDS);
+        verify(events).publishEvent(argThat((UavHeartbeatEvent e) -> sn.equals(e.getSn())));
+    }
 
     @Test
     void everyQualifyingMessageRefreshesFiveSecondTtlOnFullSerial() {
