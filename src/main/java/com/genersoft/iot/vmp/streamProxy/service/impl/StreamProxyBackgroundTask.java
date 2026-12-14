@@ -79,34 +79,27 @@ public class StreamProxyBackgroundTask {
     public void onHeartbeat(UavHeartbeatEvent event) {
         while (!stopping) {
             PullTask task = tasks.get(event.getSn());
-            boolean wake = false;
+            boolean created = false;
             if (task == null) {
                 PullTask candidate = new PullTask(event.getSn());
                 PullTask existing = tasks.putIfAbsent(event.getSn(), candidate);
                 task = existing == null ? candidate : existing;
-                wake = existing == null;
+                created = existing == null;
             }
             synchronized (task) {
                 if (tasks.get(event.getSn()) != task) {
                     continue;
                 }
                 long now = nanoTime();
-                if (!task.manualRunning && task.lastHeartbeat != Long.MIN_VALUE
+                if (task.lastHeartbeat != Long.MIN_VALUE
                         && now - task.lastHeartbeat >= TimeUnit.SECONDS.toNanos(UavOnlineStatusService.ONLINE_TIMEOUT_SECONDS)) {
                     task.generation++;
                     task.replacement = null;
                     task.disabled = false;
                 }
                 task.lastHeartbeat = now;
-                if (event.isRestartConverter() && !task.manualRunning) {
-                    task.manualPending = true;
-                    if (task.delayed != null) {
-                        task.delayed = null;
-                        wake = true;
-                    }
-                }
             }
-            if (wake) {
+            if (created) {
                 task.schedule(0);
             }
             return;
@@ -192,12 +185,8 @@ public class StreamProxyBackgroundTask {
         private long runningGeneration = -1;
         private StreamProxy replacement;
         private int consecutivePullFailures;
-        private boolean converterMissing;
-        private int offlineEnableRetries;
-        private boolean manualPending;
-        private volatile boolean manualRunning;
-        private Runnable delayed;
 
+        private int offlineEnableRetries;
         PullTask(String sn) { this.sn = sn; }
 
         void schedule(long seconds) {
@@ -209,24 +198,7 @@ public class StreamProxyBackgroundTask {
                 return;
             }
             try {
-                Runnable next = this;
-                synchronized (this) {
-                    if (manualPending) { seconds = 0; }
-                    if (seconds > 0) {
-                        // 手动请求可提前唤醒等待中的任务，旧定时回调失效。
-                        delayed = new Runnable() {
-                            @Override public void run() {
-                                synchronized (PullTask.this) {
-                                    if (delayed != this) { return; }
-                                    delayed = null;
-                                }
-                                PullTask.this.run();
-                            }
-                        };
-                        next = delayed;
-                    }
-                }
-                workers.schedule(next, seconds, TimeUnit.SECONDS);
+                workers.schedule(this, seconds, TimeUnit.SECONDS);
             } catch (RejectedExecutionException ex) {
                 tasks.remove(sn, this);
                 if (!stopping) {
@@ -241,8 +213,7 @@ public class StreamProxyBackgroundTask {
 
         boolean online() {
             // Redis 查询期间可能发生取消或会话切换，返回前再次校验本地状态。
-            // 手动请求只授权本轮切换和提交，避免 5 秒心跳过期时将转换器留在关闭状态。
-            return active() && (manualRunning || onlineStatus.isOnline(sn)) && active();
+            return active() && onlineStatus.isOnline(sn) && active();
         }
 
         private boolean changeConverter(SikongApiUtils api, String uuid, boolean enable) throws IOException {
@@ -376,9 +347,7 @@ public class StreamProxyBackgroundTask {
             try {
                 synchronized (this) {
                     if (stopping || tasks.get(sn) != this) { return; }
-                    manualRunning = manualPending;
-                    manualPending = false;
-                    if (!manualRunning && !onlineStatus.isOnline(sn)) {
+                    if (!onlineStatus.isOnline(sn)) {
                         if (disabled || !convertersPendingEnable.containsKey(sn)
                                 || offlineEnableRetries >= MAX_OFFLINE_ENABLE_RETRIES) {
                             if (!disabled && convertersPendingEnable.containsKey(sn)) {
@@ -393,12 +362,7 @@ public class StreamProxyBackgroundTask {
                     } else {
                         offlineEnableRetries = 0;
                     }
-                    if (disabled || (converterMissing && !manualRunning && runningGeneration == generation)) { return; }
-                    converterMissing = false;
-                    if (manualRunning) {
-                        converterSetupAttempted = false;
-                        consecutivePullFailures = 0;
-                    }
+                    if (disabled) { return; }
                     if (runningGeneration != generation) {
                         runningGeneration = generation;
                         converterSetupAttempted = false;
@@ -415,27 +379,10 @@ public class StreamProxyBackgroundTask {
                         }
                     }
                 }
-                if (manualRunning) {
-                    StreamProxy target = streamProxyService.getStreamProxyByAppAndStream("drone", sn);
-                    if (target == null || !eligible(target)) {
-                        disableCurrentSession();
-                        return;
-                    }
-                    if (Boolean.TRUE.equals(target.getPulling())) {
-                        proxy = target;
-                        initialized = true;
-                        converterSetupAttempted = true;
-                        converterUrl = target.getSrcUrl();
-                        log.info("[手动拉流] 已在拉流，跳过转换器切换，SN={}", sn);
-                        return;
-                    }
-                    log.info("[手动拉流] 开始切换司空 RTSP 转换器，SN={}", sn);
-                }
                 String pendingUuid = convertersPendingEnable.get(sn);
                 if (pendingUuid != null) {
                     stage = offlineRecovery ? "离线恢复转换器开启" : "恢复转换器开启";
                     SikongApiUtils api = client();
-                    if (manualRunning) { converterSetupAttempted = true; }
                     if (!changeConverter(api, pendingUuid, true)) { return; }
                     log.info("[MQTT拉流] 已恢复待开启的转换器，SN={}，uuid={}", sn, pendingUuid);
                     // 离线只补发开启，地址刷新和拉流留给下次在线会话。
@@ -450,13 +397,13 @@ public class StreamProxyBackgroundTask {
                     JSONObject converter = getConverter(api, sn);
                     if (converter == null) {
                         log.warn("[MQTT拉流] 未找到 RTSP 转换器，SN={}", sn);
-                        converterMissing = true;
+                        disableCurrentSession();
                         return;
                     }
                     JSONObject option = converter.getJSONObject("schema_option");
                     rtspUrl = option == null ? null : option.getString("rtsp_url");
                     stage = "检查拉流地址";
-                    if (!manualRunning && (rtspUrl == null || rtspUrl.trim().isEmpty())) {
+                    if (rtspUrl == null || rtspUrl.trim().isEmpty()) {
                         throw new IOException("转换器缺少 schema_option.rtsp_url");
                     }
                     String uuid = converter.getString("uuid");
@@ -469,15 +416,15 @@ public class StreamProxyBackgroundTask {
                     if (enabled == null) { throw new IOException("转换器缺少 enable"); }
                     converterSetupAttempted = true;
                     boolean firstInitialization = initializedConverters.add(sn + "/" + uuid);
-                    if ((manualRunning || firstInitialization) && enabled) {
+                    if (firstInitialization && enabled) {
                         stage = "关闭转换器";
-                        log.info("[MQTT拉流] 关闭转换器，SN={}，uuid={}，serverId={}",
+                        log.info("[MQTT拉流] 首次初始化，先关闭转换器，SN={}，uuid={}，serverId={}",
                                 sn, uuid, settings.getServerId());
                         if (!changeConverter(api, uuid, false)) { return; }
                         awaitConverter();
                         if (!online()) { return; }
                     }
-                    if (manualRunning || firstInitialization || !enabled) {
+                    if (firstInitialization || !enabled) {
                         stage = "开启转换器";
                         log.info("[MQTT拉流] 开启转换器，SN={}，uuid={}，serverId={}",
                                 sn, uuid, settings.getServerId());
@@ -562,7 +509,6 @@ public class StreamProxyBackgroundTask {
                     throw ex;
                 } finally {
                     submitted = true;
-                    manualRunning = false;
                     returned.complete(null);
                 }
             } catch (InterruptedException ex) {
@@ -572,10 +518,7 @@ public class StreamProxyBackgroundTask {
                 log.warn("[MQTT拉流] 任务失败，在线时将重试，SN={}，阶段={}，RTSP URL={}，错误码={}，异常类型={}，原因={}",
                         sn, stage, rtspUrl, errorCode, ex.getClass().getSimpleName(), ex.getMessage(), ex);
             } finally {
-                if (!submitted) {
-                    manualRunning = false;
-                    schedule(delay);
-                }
+                if (!submitted) { schedule(delay); }
             }
         }
     }
