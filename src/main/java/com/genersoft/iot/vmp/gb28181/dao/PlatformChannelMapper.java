@@ -152,6 +152,7 @@ public interface PlatformChannelMapper {
             " <if test='hasShare == true'> AND wpgc.platform_id = #{platformId}</if> " +
             " <if test='hasShare == false'> AND wpgc.platform_id is null</if> " +
             " <if test='dataType != null'> AND wdc.data_type = #{dataType}</if> " +
+            " ORDER BY coalesce(wdc.gb_device_id, wdc.device_id) ASC, wdc.id ASC" +
             "</script>")
     List<PlatformChannel> queryForPlatformForWebList(@Param("platformId") Integer platformId, @Param("query") String query,
                                                      @Param("dataType") Integer dataType, @Param("online") Boolean online,
