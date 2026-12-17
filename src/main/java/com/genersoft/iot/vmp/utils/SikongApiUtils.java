@@ -26,6 +26,16 @@ public final class SikongApiUtils {
     private final String password;
 
     public SikongApiUtils(String baseUrl, String username, String password, String organizationKey) throws IOException {
+        this(baseUrl, organizationKey, username, password, true);
+    }
+
+    /** FH2 网关直接转发请求，无需账号认证。 */
+    public SikongApiUtils(String baseUrl, String organizationKey) throws IOException {
+        this(baseUrl, organizationKey, null, null, false);
+    }
+
+    private SikongApiUtils(String baseUrl, String organizationKey, String username, String password,
+                           boolean authenticate) throws IOException {
         if (baseUrl == null || baseUrl.trim().isEmpty()) {
             throw new IllegalArgumentException("baseUrl 不能为空");
         }
@@ -47,7 +57,7 @@ public final class SikongApiUtils {
         this.organizationKey = organizationKey;
         this.username = username;
         this.password = password;
-        this.xAuthToken = getXAuthToken(username, password);
+        this.xAuthToken = authenticate ? getXAuthToken(username, password) : null;
     }
 
     /**
@@ -135,7 +145,7 @@ public final class SikongApiUtils {
      * 查询组织下的直播同步列表，默认第 1 页，每页 10 条。
      */
     public JSONObject listLiveStreamConverters() throws IOException {
-        return listLiveStreamConverters(true);
+        return listLiveStreamConverters(xAuthToken != null);
     }
 
     private JSONObject listLiveStreamConverters(boolean retryUnauthorized) throws IOException {
@@ -143,10 +153,12 @@ public final class SikongApiUtils {
                 + URLEncoder.encode(organizationKey, "UTF-8") + "/c2c/live-sync/list?page=1&size=1000";
         String requestId = UUID.randomUUID().toString();
         HttpRequest request = HttpRequest.get(queryUrl)
-                .header("x-auth-token", xAuthToken)
                 .header("x-request-id", requestId)
                 .contentType("application/json; charset=utf-8")
                 .setConnectionTimeout(10000).setReadTimeout(30000).setFollowRedirects(false);
+        if (xAuthToken != null) {
+            request.header("x-auth-token", xAuthToken);
+        }
         try (HttpResponse response = request.execute()) {
             // 不把响应正文写入异常，避免暴露 RTSP 密码等敏感信息。
             if (response.getStatus() < 200 || response.getStatus() >= 300) {
@@ -183,7 +195,7 @@ public final class SikongApiUtils {
      * 按转发器 uuid 开启或关闭直播同步，返回完整接口响应。
      */
     public JSONObject setLiveStreamConverterEnabled(String uuid, boolean enable) throws IOException {
-        return setLiveStreamConverterEnabled(uuid, enable, true);
+        return setLiveStreamConverterEnabled(uuid, enable, xAuthToken != null);
     }
 
     private JSONObject setLiveStreamConverterEnabled(String uuid, boolean enable, boolean retryUnauthorized) throws IOException {
@@ -197,11 +209,13 @@ public final class SikongApiUtils {
         JSONObject body = new JSONObject();
         body.put("enable", enable);
         HttpRequest request = HttpRequest.put(requestUrl)
-                .header("x-auth-token", xAuthToken)
                 .header("x-request-id", requestId)
                 .contentType("application/json; charset=utf-8")
                 .body(body.toJSONString())
                 .setConnectionTimeout(10000).setReadTimeout(30000).setFollowRedirects(false);
+        if (xAuthToken != null) {
+            request.header("x-auth-token", xAuthToken);
+        }
         try (HttpResponse response = request.execute()) {
             if (response.getStatus() < 200 || response.getStatus() >= 300) {
                 throw new IOException("司空接口 HTTP " + response.getStatus() + ", requestId=" + requestId);

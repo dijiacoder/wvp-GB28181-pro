@@ -15,7 +15,7 @@ drone-gb-sync:
   # 每轮执行结束后的间隔，单位毫秒
   interval-ms: 300000
 
-# 清理司空中已不存在的 drone 代理，复用下方 sikong 连接配置
+# 清理司空中已不存在的 drone 代理，复用下方连接配置
 drone-proxy-cleanup:
   enabled: true
   initial-delay-ms: 120000
@@ -29,9 +29,14 @@ mqtt:
   password: Cykj@12345+
   topic: thing/product/+/osd
 
-# MQTT 上线后使用司空 RTSP 转换器；凭据通过环境变量提供。
-sikong:
-  base-url: http://172.16.5.56:30812
-  username: admin
-  password: Cykj@2026+
+# 默认通过 FH2 网关免登录访问司空 RTSP 转换器。
+fh2-gateway:
+  url: http://172.16.5.56:30812
   organization-key: 73a69adc-8d83-439a-a6b5-b3ad2b0e8a0a
+
+# 配置 sikong.base-url 时优先使用账号登录，需同时提供以下四项。
+# sikong:
+#   base-url: ${SIKONG_BASE_URL}
+#   username: ${SIKONG_USERNAME}
+#   password: ${SIKONG_PASSWORD}
+#   organization-key: ${SIKONG_ORGANIZATION_KEY}

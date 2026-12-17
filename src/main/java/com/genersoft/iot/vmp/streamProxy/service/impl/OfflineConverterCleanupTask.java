@@ -5,7 +5,7 @@ import com.alibaba.fastjson2.JSONObject;
 import com.genersoft.iot.vmp.mqtt.UavOnlineStatusService;
 import com.genersoft.iot.vmp.utils.SikongApiUtils;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -17,17 +17,15 @@ import java.io.IOException;
 public class OfflineConverterCleanupTask {
     private final UavOnlineStatusService onlineStatus;
 
-    @Value("${sikong.base-url:}") private String baseUrl;
-    @Value("${sikong.username:}") private String username;
-    @Value("${sikong.password:}") private String password;
-    @Value("${sikong.organization-key:}") private String organizationKey;
+    @Autowired
+    private SikongClientFactory clientFactory;
 
     public OfflineConverterCleanupTask(UavOnlineStatusService onlineStatus) {
         this.onlineStatus = onlineStatus;
     }
 
     SikongApiUtils client() throws IOException {
-        return new SikongApiUtils(baseUrl, username, password, organizationKey);
+        return clientFactory.create();
     }
 
     JSONObject listConverters(SikongApiUtils api) throws IOException {

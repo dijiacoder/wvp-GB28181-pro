@@ -12,7 +12,6 @@ import com.genersoft.iot.vmp.conf.exception.ControllerException;
 import com.genersoft.iot.vmp.vmanager.bean.ErrorCode;
 import com.genersoft.iot.vmp.utils.SikongApiUtils;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.util.ObjectUtils;
@@ -50,10 +49,8 @@ public class StreamProxyBackgroundTask {
     // 开启成功后须重新获取地址并替换流媒体代理；刷新失败保留标记供下一轮重试。
     private final Map<String, String> convertersPendingRefresh = new ConcurrentHashMap<>();
     private volatile boolean stopping;
-    @Value("${sikong.base-url:}") private String baseUrl;
-    @Value("${sikong.username:}") private String username;
-    @Value("${sikong.password:}") private String password;
-    @Value("${sikong.organization-key:}") private String organizationKey;
+    @Autowired
+    private SikongClientFactory clientFactory;
 
     @Autowired
     public StreamProxyBackgroundTask(StreamProxyMapper mapper, IStreamProxyPlayService playService,
@@ -149,7 +146,7 @@ public class StreamProxyBackgroundTask {
     }
 
     SikongApiUtils client() throws IOException {
-        return new SikongApiUtils(baseUrl, username, password, organizationKey);
+        return clientFactory.create();
     }
 
     JSONObject getConverter(SikongApiUtils api, String sn) throws IOException {

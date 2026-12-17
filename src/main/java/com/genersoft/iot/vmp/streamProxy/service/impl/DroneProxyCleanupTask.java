@@ -5,7 +5,7 @@ import com.genersoft.iot.vmp.streamProxy.dao.StreamProxyMapper;
 import com.genersoft.iot.vmp.streamProxy.service.IStreamProxyService;
 import com.genersoft.iot.vmp.utils.SikongApiUtils;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -20,10 +20,8 @@ public class DroneProxyCleanupTask {
     private final StreamProxyMapper proxyMapper;
     private final IStreamProxyService proxyService;
 
-    @Value("${sikong.base-url}") private String baseUrl;
-    @Value("${sikong.username}") private String username;
-    @Value("${sikong.password}") private String password;
-    @Value("${sikong.organization-key}") private String organizationKey;
+    @Autowired
+    private SikongClientFactory clientFactory;
 
     public DroneProxyCleanupTask(StreamProxyMapper proxyMapper, IStreamProxyService proxyService) {
         this.proxyMapper = proxyMapper;
@@ -36,7 +34,7 @@ public class DroneProxyCleanupTask {
         try {
             // 先读取本地快照，避免删除获取司空列表期间新建的代理。
             List<StreamProxy> proxies = proxyMapper.selectAll(null, null, null);
-            SikongApiUtils api = new SikongApiUtils(baseUrl, username, password, organizationKey);
+            SikongApiUtils api = clientFactory.create();
             for (StreamProxy proxy : proxies) {
                 if (!"drone".equals(proxy.getApp()) || proxy.getStream() == null
                         || proxy.getStream().trim().isEmpty()) {
