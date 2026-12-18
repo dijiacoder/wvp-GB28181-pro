@@ -75,7 +75,9 @@ public class DroneGbInfoSyncTask {
         String callsign = data.getString("callsign");
         if (code == null || code.trim().isEmpty() || prefix == null || prefix.trim().isEmpty()
                 || callsign == null || callsign.trim().isEmpty()) {
-            throw new IllegalStateException("设备接口缺少 nsCode、prefixNo 或 callsign");
+            log.warn("[无人机国标同步] 设备接口缺少 nsCode、prefixNo 或 callsign，跳过同步，请手动维护，stream={}",
+                    proxy.getStream());
+            return;
         }
         // 重新读取关联信息，保留其他国标配置并避免使用请求前的旧数据。
         StreamProxy current = proxyMapper.select(proxy.getId());
